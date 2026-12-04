@@ -329,6 +329,31 @@
       .grid { min-width: 0; }
     }
 </style>
+
+  /* SpatialOS motion layer — inspired by the interaction patterns in UI Moments,
+     implemented locally for this portfolio without importing external scripts. */
+  :root { --motion-ease: cubic-bezier(.22, 1, .36, 1); }
+  .motion-reveal { opacity: 0; transform: translate3d(0, 24px, 0) scale(.985); transition: opacity .8s var(--motion-ease), transform .8s var(--motion-ease); }
+  .motion-reveal.is-visible { opacity: 1; transform: none; }
+  .motion-reveal[data-motion-delay="1"] { transition-delay: 80ms; }
+  .motion-reveal[data-motion-delay="2"] { transition-delay: 160ms; }
+  .motion-reveal[data-motion-delay="3"] { transition-delay: 240ms; }
+  .motion-tilt { transform-style: preserve-3d; will-change: transform; transition: transform .45s var(--motion-ease), border-color .35s ease, box-shadow .35s ease; }
+  .motion-tilt:hover { border-color: rgba(99,130,255,.42) !important; box-shadow: 0 24px 70px rgba(9,18,48,.24); }
+  .motion-spotlight { position: relative; overflow: hidden; isolation: isolate; }
+  .motion-spotlight::before { content: ''; position: absolute; z-index: -1; pointer-events: none; width: 260px; height: 260px; left: calc(var(--spot-x, 50%) - 130px); top: calc(var(--spot-y, 50%) - 130px); border-radius: 50%; background: radial-gradient(circle, rgba(99,130,255,.16), transparent 68%); opacity: 0; transition: opacity .35s ease; }
+  .motion-spotlight:hover::before { opacity: 1; }
+  .motion-magnetic { will-change: transform; }
+  .motion-magnetic > * { pointer-events: none; }
+  .motion-ripple { position: relative; overflow: hidden; }
+  .motion-ripple-wave { position: absolute; width: 14px; height: 14px; border-radius: 999px; pointer-events: none; background: rgba(255,255,255,.42); transform: translate(-50%, -50%) scale(0); animation: motion-ripple .62s var(--motion-ease) forwards; }
+  @keyframes motion-ripple { to { transform: translate(-50%, -50%) scale(18); opacity: 0; } }
+  .hero-motion-glow { transform: translate3d(calc(var(--pointer-x, 0) * -8px), calc(var(--pointer-y, 0) * -8px), 0); transition: transform .5s var(--motion-ease); }
+  .motion-float { animation: motion-float 7s ease-in-out infinite; }
+  @keyframes motion-float { 0%,100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(-8px) rotate(1deg); } }
+  @media (max-width: 767px) { .motion-tilt { transform: none !important; } .motion-spotlight::before { display: none; } .motion-float { animation-duration: 9s; } }
+  @media (prefers-reduced-motion: reduce) { .motion-reveal { opacity: 1; transform: none; transition: none; } .motion-float, .motion-ripple-wave { animation: none; } .motion-tilt, .hero-motion-glow { transition: none; transform: none !important; } }
+
 </head>
 <body class="spatial-grid min-h-screen flex flex-col selection:bg-[#6382FF]/30 selection:text-white">
 
@@ -2776,5 +2801,121 @@
       }
     });
   </script>
+<script>
+  // SpatialOS motion system: reveal, spotlight, magnetic controls, ripple feedback and gentle tilt.
+  (() => {
+    const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const canPointer = window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+    const $all = (selector, root = document) => [...root.querySelectorAll(selector)];
+
+    function markMotion() {
+      const revealGroups = [
+        '#view-overview > *', '#view-work > *', '#view-services > *',
+        '#view-capabilities > *', '#view-journey > *', '#view-contact > *',
+        '#serviceGrid > article', '#skillsMapGrid > article', '#githubRepoGrid > article',
+        '#careerTimeline > article'
+      ];
+      revealGroups.forEach(selector => $all(selector).forEach((el, index) => {
+        if (el.id === 'heroStage' || el.classList.contains('hidden')) return;
+        el.classList.add('motion-reveal');
+        if (index < 4) el.dataset.motionDelay = String(index);
+      }));
+
+      const cards = $all('#serviceGrid > article, #skillsMapGrid > article, #githubRepoGrid > article, #careerTimeline > article, .glass-panel');
+      cards.forEach(el => el.classList.add('motion-tilt', 'motion-spotlight'));
+
+      const magnetic = $all('#mainNav a, .nav-btn, .dock-btn, #heroStage a, #view-work button, #view-contact button, #assistantFab');
+      magnetic.forEach(el => el.classList.add('motion-magnetic', 'motion-ripple'));
+      const hero = document.getElementById('heroStage');
+      if (hero) hero.classList.add('hero-motion-glow');
+    }
+
+    function initReveal() {
+      const items = $all('.motion-reveal');
+      if (reduceMotion.matches || !('IntersectionObserver' in window)) {
+        items.forEach(el => el.classList.add('is-visible'));
+        return;
+      }
+      const observer = new IntersectionObserver((entries, obs) => {
+        entries.forEach(entry => {
+          if (!entry.isIntersecting) return;
+          entry.target.classList.add('is-visible');
+          obs.unobserve(entry.target);
+        });
+      }, { threshold: .12, rootMargin: '0px 0px -8% 0px' });
+      items.forEach(el => observer.observe(el));
+    }
+
+    function initSpotlight() {
+      if (!canPointer || reduceMotion.matches) return;
+      $all('.motion-spotlight').forEach(el => el.addEventListener('pointermove', event => {
+        const rect = el.getBoundingClientRect();
+        el.style.setProperty('--spot-x', `${event.clientX - rect.left}px`);
+        el.style.setProperty('--spot-y', `${event.clientY - rect.top}px`);
+      }, { passive: true }));
+    }
+
+    function initTilt() {
+      if (!canPointer || reduceMotion.matches) return;
+      $all('.motion-tilt').forEach(el => {
+        el.addEventListener('pointermove', event => {
+          const rect = el.getBoundingClientRect();
+          const x = (event.clientX - rect.left) / rect.width - .5;
+          const y = (event.clientY - rect.top) / rect.height - .5;
+          el.style.transform = `perspective(900px) rotateX(${(-y * 3.2).toFixed(2)}deg) rotateY(${(x * 3.2).toFixed(2)}deg) translateY(-3px)`;
+        }, { passive: true });
+        el.addEventListener('pointerleave', () => { el.style.transform = ''; }, { passive: true });
+      });
+    }
+
+    function initMagnetic() {
+      if (!canPointer || reduceMotion.matches) return;
+      $all('.motion-magnetic').forEach(el => {
+        el.addEventListener('pointermove', event => {
+          const rect = el.getBoundingClientRect();
+          const x = (event.clientX - rect.left - rect.width / 2) / rect.width;
+          const y = (event.clientY - rect.top - rect.height / 2) / rect.height;
+          el.style.transform = `translate3d(${(x * 7).toFixed(1)}px, ${(y * 7).toFixed(1)}px, 0)`;
+        }, { passive: true });
+        el.addEventListener('pointerleave', () => { el.style.transform = ''; }, { passive: true });
+      });
+    }
+
+    function initRipples() {
+      $all('.motion-ripple').forEach(el => el.addEventListener('pointerdown', event => {
+        if (reduceMotion.matches) return;
+        const rect = el.getBoundingClientRect();
+        const wave = document.createElement('span');
+        wave.className = 'motion-ripple-wave';
+        wave.style.left = `${event.clientX - rect.left}px`;
+        wave.style.top = `${event.clientY - rect.top}px`;
+        el.appendChild(wave);
+        wave.addEventListener('animationend', () => wave.remove(), { once: true });
+      }, { passive: true }));
+    }
+
+    function initHeroPointer() {
+      const hero = document.getElementById('heroStage');
+      if (!hero || !canPointer || reduceMotion.matches) return;
+      hero.addEventListener('pointermove', event => {
+        const rect = hero.getBoundingClientRect();
+        hero.style.setProperty('--pointer-x', ((event.clientX - rect.left) / rect.width - .5).toFixed(3));
+        hero.style.setProperty('--pointer-y', ((event.clientY - rect.top) / rect.height - .5).toFixed(3));
+      }, { passive: true });
+      hero.addEventListener('pointerleave', () => { hero.style.setProperty('--pointer-x', '0'); hero.style.setProperty('--pointer-y', '0'); }, { passive: true });
+    }
+
+    function boot() {
+      markMotion();
+      initReveal();
+      initSpotlight();
+      initTilt();
+      initMagnetic();
+      initRipples();
+      initHeroPointer();
+    }
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true }); else boot();
+  })();
+</script>
 </body>
 </html>
