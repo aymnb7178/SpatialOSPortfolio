@@ -17,6 +17,12 @@ class Settings(BaseSettings):
     github_username: str = "aymnb7178"
     github_token: str = ""
     github_cache_ttl_minutes: int = 30
+    telegram_enabled: bool = False
+    telegram_bot_token: str = ""
+    telegram_admin_chat_id: str = ""
+    telegram_webhook_secret: str = ""
+    telegram_api_base: str = "https://api.telegram.org"
+    telegram_rbac_json: str = "{}"
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     @model_validator(mode="after")
@@ -28,6 +34,8 @@ class Settings(BaseSettings):
                 raise ValueError("COOKIE_SECURE must be true in production")
             if not self.admin_email.strip():
                 raise ValueError("ADMIN_EMAIL must be configured in production")
+            if self.telegram_enabled and (not self.telegram_bot_token or not self.telegram_admin_chat_id or len(self.telegram_webhook_secret) < 16):
+                raise ValueError("Telegram production configuration is incomplete")
         return self
 
     @property

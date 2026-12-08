@@ -36,3 +36,15 @@ services:
         value: "false"
       - key: MOYASAR_CALLBACK_URL
         value: https://spatialos-portfolio.onrender.com/payment/callback
+      - key: TELEGRAM_ENABLED
+        value: "false"
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_ADMIN_CHAT_ID
+        sync: false
+      - key: TELEGRAM_WEBHOOK_SECRET
+        sync: false
+      - key: TELEGRAM_API_BASE
+        value: https://api.telegram.org
+      - key: TELEGRAM_RBAC_JSON
+        value: "{}"

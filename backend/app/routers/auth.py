@@ -1,5 +1,6 @@
+import html
 import time
-from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -9,6 +10,7 @@ from ..database import get_db
 from ..models import LoginEvent, User
 from datetime import datetime, timezone
 from ..schemas import LoginRequest, UserCreate, UserOut
+from ..telegram import notify_admins
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 _auth_attempts: dict[str, list[float]] = {}
@@ -26,14 +28,16 @@ def _set_access_cookie(response: Response, token: str) -> None:
     )
 
 
-def _check_auth_rate_limit(request: Request) -> None:
+def _check_auth_rate_limit(request: Request) -> int:
     now = time.monotonic()
     key = request.client.host if request.client else "unknown"
     recent = [stamp for stamp in _auth_attempts.get(key, []) if now - stamp < _AUTH_WINDOW_SECONDS]
     if len(recent) >= _AUTH_MAX_ATTEMPTS:
         raise HTTPException(status_code=429, detail="محاولات كثيرة؛ حاول بعد 15 دقيقة", headers={"Retry-After": str(_AUTH_WINDOW_SECONDS)})
+    previous_count = len(recent)
     recent.append(now)
     _auth_attempts[key] = recent
+    return previous_count + 1
 
 @router.post("/register", response_model=UserOut, status_code=status.HTTP_201_CREATED)
 def register(data: UserCreate, request: Request, response: Response, db: Session = Depends(get_db)):
@@ -53,11 +57,14 @@ def register(data: UserCreate, request: Request, response: Response, db: Session
     return user
 
 @router.post("/login", response_model=UserOut)
-def login(data: LoginRequest, request: Request, response: Response, db: Session = Depends(get_db)):
-    _check_auth_rate_limit(request)
+def login(data: LoginRequest, request: Request, response: Response, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    attempt_count = _check_auth_rate_limit(request)
     email = data.email.strip().lower()
     user = db.scalar(select(User).where(User.email == email))
     if not user or not verify_password(data.password, user.password_hash):
+        if attempt_count >= 3:
+            host = request.client.host if request.client else "unknown"
+            background_tasks.add_task(notify_admins, f"⚠️ محاولات دخول فاشلة متكررة\nالمعرّف: {html.escape(email[:120])}\nالمصدر: {html.escape(host[:80])}")
         raise HTTPException(status_code=401, detail="البريد أو كلمة المرور غير صحيحة")
     user.last_login_at = datetime.now(timezone.utc)
     db.add(LoginEvent(user_id=user.id))

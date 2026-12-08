@@ -3,8 +3,11 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from sqlalchemy import select
+from .database import SessionLocal
 from .config import get_settings
-from .routers import admin, analytics, auth, career, github, messages, orders, payments, projects
+from .models import SiteSetting
+from .routers import admin, analytics, auth, career, github, messages, orders, payments, projects, telegram
 
 settings = get_settings()
 app = FastAPI(title="SpatialOS Portfolio API", version="1.0.0", docs_url="/docs", redoc_url="/redoc")
@@ -17,6 +20,15 @@ app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origin_list, allo
 
 @app.middleware("http")
 async def security_middleware(request: Request, call_next):
+    maintenance_exempt = request.url.path.startswith(("/health", "/api/admin", "/api/telegram"))
+    if not maintenance_exempt and request.method not in {"OPTIONS", "HEAD"}:
+        db = SessionLocal()
+        try:
+            setting = db.get(SiteSetting, "maintenance_mode")
+            if setting and setting.value.lower() == "true":
+                return JSONResponse({"detail": "الموقع تحت الصيانة مؤقتًا"}, status_code=503, headers={"Retry-After": "300"})
+        finally:
+            db.close()
     if request.url.path.startswith("/api/"):
         content_length = request.headers.get("content-length")
         if content_length and content_length.isdigit() and int(content_length) > MAX_API_BODY_BYTES:
@@ -49,6 +61,7 @@ app.include_router(career.router, prefix="/api")
 app.include_router(career.admin_router, prefix="/api")
 app.include_router(career.skills_router, prefix="/api")
 app.include_router(career.admin_skills_router, prefix="/api")
+app.include_router(telegram.router, prefix="/api")
 
 @app.get("/health")
 def health():
