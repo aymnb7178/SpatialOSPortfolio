@@ -109,6 +109,23 @@ def telegram_call(method: str, payload: dict[str, Any]) -> dict[str, Any]:
     return data
 
 
+def configure_webhook() -> bool:
+    """Register the production webhook using Render-only environment secrets."""
+    settings = _settings()
+    if not settings.telegram_enabled or not settings.telegram_bot_token or not settings.telegram_webhook_secret:
+        return False
+    telegram_call(
+        "setWebhook",
+        {
+            "url": "https://spatialos-portfolio.onrender.com/api/telegram/webhook",
+            "secret_token": settings.telegram_webhook_secret,
+            "allowed_updates": ["message", "callback_query"],
+        },
+    )
+    logger.info("Telegram webhook configured")
+    return True
+
+
 def send_message(chat_id: int | str, text: str, keyboard: list[list[dict[str, str]]] | None = None) -> dict[str, Any]:
     payload: dict[str, Any] = {"chat_id": chat_id, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}
     if keyboard:

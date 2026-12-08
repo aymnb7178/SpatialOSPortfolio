@@ -1,4 +1,5 @@
 from pathlib import Path
+import logging
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
@@ -8,8 +9,10 @@ from .database import SessionLocal
 from .config import get_settings
 from .models import SiteSetting
 from .routers import admin, analytics, auth, career, github, messages, orders, payments, projects, telegram
+from .telegram import configure_webhook
 
 settings = get_settings()
+logger = logging.getLogger(__name__)
 app = FastAPI(title="SpatialOS Portfolio API", version="1.0.0", docs_url="/docs", redoc_url="/redoc")
 MAX_API_BODY_BYTES = 1_048_576
 STATIC_CACHE_SUFFIXES = {
@@ -62,6 +65,17 @@ app.include_router(career.admin_router, prefix="/api")
 app.include_router(career.skills_router, prefix="/api")
 app.include_router(career.admin_skills_router, prefix="/api")
 app.include_router(telegram.router, prefix="/api")
+
+
+@app.on_event("startup")
+def register_telegram_webhook() -> None:
+    if not settings.telegram_enabled:
+        return
+    try:
+        configure_webhook()
+    except Exception:
+        # Do not prevent the website from starting if Telegram is temporarily unavailable.
+        logger.exception("Could not configure Telegram webhook")
 
 @app.get("/health")
 def health():
